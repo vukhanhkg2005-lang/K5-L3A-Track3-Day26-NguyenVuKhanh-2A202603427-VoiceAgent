@@ -15,7 +15,7 @@ import uuid
 
 from loguru import logger
 from pipecat.adapters.llm.schemas.tools_schema import ToolsSchema
-from pipecat.frames.frames import LLMRunFrame, TTSSpeakFrame
+from pipecat.frames.frames import Frame, LLMContextFrame, LLMRunFrame, TTSSpeakFrame
 from pipecat.pipeline.pipeline import Pipeline
 from pipecat.pipeline.worker import PipelineParams, PipelineWorker
 from pipecat.processors.aggregators.llm_context import LLMContext
@@ -23,6 +23,7 @@ from pipecat.processors.aggregators.llm_response_universal import (
     LLMContextAggregatorPair,
     LLMUserAggregatorParams,
 )
+from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
 from pipecat.runner.types import RunnerArguments
 from pipecat.runner.utils import create_transport
 from pipecat.transports.base_transport import BaseTransport, TransportParams
@@ -30,11 +31,37 @@ from pipecat.turns.user_mute.always_user_mute_strategy import AlwaysUserMuteStra
 from pipecat.workers.runner import WorkerRunner
 
 from .config import AgentConfig, load_config
-from .knowledge import KnowledgeBase
+from .knowledge import KnowledgeBase, normalize
 from .prompts import build_system_prompt
 from .services import build_llm, build_stt, build_tts, build_vad
 from .tools import SEARCH_KNOWLEDGE, knowledge_tool_schema, make_knowledge_handler
 from .transcript import TranscriptLogger
+
+
+class RequireKnowledgeLookup(FrameProcessor):
+    """Require a tool call for OpenRouter knowledge turns."""
+
+    _SOCIAL_REPLIES = frozenset(
+        {
+            "xin chao", "chao ban", "cam on", "cam on ban", "tam biet",
+            "hello", "hi", "thank you", "bye",
+        }
+    )
+
+    async def process_frame(self, frame: Frame, direction: FrameDirection) -> None:
+        await super().process_frame(frame, direction)
+        if direction is FrameDirection.DOWNSTREAM and isinstance(frame, LLMContextFrame):
+            messages = frame.context.messages
+            latest = messages[-1] if messages else None
+            if not frame.speculation and isinstance(latest, dict) and latest.get("role") == "user":
+                content = latest.get("content")
+                if isinstance(content, str) and normalize(content) not in self._SOCIAL_REPLIES:
+                    # Keep the required choice on this request only. The assistant's
+                    # follow-up context must be free to answer after receiving the tool result.
+                    frame.context = LLMContext(
+                        messages=list(messages), tools=frame.context.tools, tool_choice="required"
+                    )
+        await self.push_frame(frame, direction)
 
 
 async def run_bot(transport: BaseTransport, runner_args: RunnerArguments, cfg: AgentConfig):
@@ -58,11 +85,13 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments, cfg: A
         ),
     )
 
+    grounding_processors = [RequireKnowledgeLookup()] if cfg.llm_provider == "openrouter" else []
     pipeline = Pipeline(
         [
             transport.input(),
             stt,
             user_aggregator,
+            *grounding_processors,
             llm,
             tts,
             transport.output(),

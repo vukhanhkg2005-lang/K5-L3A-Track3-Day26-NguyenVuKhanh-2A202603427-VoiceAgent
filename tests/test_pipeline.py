@@ -6,6 +6,8 @@ Fail ở đây thường do (1) đổi provider mà chưa cập nhật services.
 
 from __future__ import annotations
 
+from unittest.mock import AsyncMock
+
 import pytest
 
 from voice_agent.config import load_config
@@ -39,6 +41,18 @@ def test_bot_module_imports():
             "DeepgramSTTService",
             "AnthropicLLMService",
             "CartesiaTTSService",
+        ),
+        (
+            {
+                "LLM_PROVIDER": "openrouter",
+                "STT_PROVIDER": "openrouter",
+                "TTS_PROVIDER": "openrouter",
+                "OPENAI_API_KEY": "",
+                "OPENROUTER_API_KEY": "openrouter-test-key",
+            },
+            "OpenAISTTService",
+            "OpenRouterLLMService",
+            "OpenRouterTTSService",
         ),
     ],
 )
@@ -91,3 +105,30 @@ def test_system_prompt_enforces_voice_and_grounding(base_env):
     assert "Mai" in prompt
     assert SEARCH_KNOWLEDGE in prompt
     assert "markdown" in prompt
+
+
+@pytest.mark.parametrize(
+    ("role", "content", "required"),
+    [
+        ("user", "Từng thành viên có phải nộp bài không?", True),
+        ("user", "Cảm ơn bạn!", False),
+        ("tool", "Kết quả tra cứu", False),
+    ],
+)
+async def test_openrouter_requires_lookup_only_before_answer(role, content, required):
+    from pipecat.frames.frames import LLMContextFrame
+    from pipecat.processors.aggregators.llm_context import LLMContext
+    from pipecat.processors.frame_processor import FrameDirection
+
+    from voice_agent.bot import RequireKnowledgeLookup
+
+    original = LLMContext(messages=[{"role": role, "content": content}], tool_choice="auto")
+    frame = LLMContextFrame(original)
+    processor = RequireKnowledgeLookup()
+    processor.push_frame = AsyncMock()
+
+    await processor.process_frame(frame, FrameDirection.DOWNSTREAM)
+
+    processor.push_frame.assert_awaited_once_with(frame, FrameDirection.DOWNSTREAM)
+    assert frame.context.tool_choice == ("required" if required else "auto")
+    assert original.tool_choice == "auto"
