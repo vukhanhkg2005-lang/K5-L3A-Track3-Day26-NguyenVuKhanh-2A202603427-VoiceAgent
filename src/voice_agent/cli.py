@@ -11,6 +11,7 @@ import sys
 from .config import OPENROUTER_BASE_URL, PROJECT_ROOT, ConfigError, load_config
 from .evaluation import accuracy, load_cases, run_eval
 from .knowledge import KnowledgeBase
+from .latency import compute_latency_stats, expand_transcript_paths, extract_latencies
 from .tools import search_knowledge
 
 EVAL_PATH = PROJECT_ROOT / "eval" / "questions.json"
@@ -202,6 +203,26 @@ def cmd_submission_check(args: argparse.Namespace) -> int:
     return 0 if not failed else 1
 
 
+def cmd_latency(args: argparse.Namespace) -> int:
+    paths = expand_transcript_paths(args.paths)
+    if not paths:
+        print("✗ Không tìm thấy file transcript nào.")
+        return 1
+    samples: list[float] = []
+    for path in paths:
+        samples.extend(extract_latencies(path))
+    if not samples:
+        print(f"✗ Không có bản ghi latency nào trong {len(paths)} file.")
+        return 1
+    stats = compute_latency_stats(samples)
+    print(
+        f"Files: {len(paths)} | Turns: {stats.count} | "
+        f"Mean: {stats.mean_s:.3f}s | P90: {stats.p90_s:.3f}s | "
+        f"Min: {stats.min_s:.3f}s | Max: {stats.max_s:.3f}s"
+    )
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="voice-agent", description="Day 26 Voice Agent hỏi đáp")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -226,6 +247,11 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("submission-check", help="Checklist trước khi nộp bài").set_defaults(
         func=cmd_submission_check
     )
+    latency = sub.add_parser(
+        "latency", help="Tính trung bình và p90 latency từ các file transcript JSONL"
+    )
+    latency.add_argument("paths", nargs="+", help="Đường dẫn hoặc glob transcript-*.jsonl")
+    latency.set_defaults(func=cmd_latency)
     return parser
 
 

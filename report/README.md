@@ -18,5 +18,6 @@ Link video: https://drive.google.com/file/d/1gHMNs3BVrUOpEjk34V3xB6GR6q3AHKop/vi
 | Công cụ | Dùng cho phần nào |
 | --- | --- |
 | ChatGPT/Codex | Soạn prompt thực hiện lab, biên soạn FAQ và bộ câu hỏi đánh giá từ tài liệu của lab, cấu hình trợ lý, bổ sung bước buộc tra cứu, chạy kiểm tra offline và kiểm thử WebRTC, cập nhật báo cáo theo kết quả thực tế. |
+| Antigravity (Gemini) | Rà soát rubric, đồng bộ `AGENT_PERSONA`, cài đặt bài nâng cao C (`TurnLatencyObserver` + lệnh `voice-agent latency` + unit test), chạy lại bộ 22 câu qua WebRTC và cập nhật số liệu thực tế vào tài liệu. |
 
 Không dùng AI thì ghi "Không sử dụng".
