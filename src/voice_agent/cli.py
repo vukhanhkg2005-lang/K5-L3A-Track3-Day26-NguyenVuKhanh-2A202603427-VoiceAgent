@@ -8,7 +8,7 @@ import re
 import subprocess
 import sys
 
-from .config import PROJECT_ROOT, ConfigError, load_config
+from .config import OPENROUTER_BASE_URL, PROJECT_ROOT, ConfigError, load_config
 from .evaluation import accuracy, load_cases, run_eval
 from .knowledge import KnowledgeBase
 from .tools import search_knowledge
@@ -53,7 +53,7 @@ def cmd_check(args: argparse.Namespace) -> int:
 
 
 def ping_provider(cfg, provider: str) -> tuple[bool, str]:
-    """Gọi một API rẻ (liệt kê model) để xác nhận key dùng được. Không tốn token."""
+    """Gọi endpoint kiểm tra key, không chạy inference."""
     import httpx
 
     key = cfg.api_key(provider)
@@ -71,6 +71,7 @@ def ping_provider(cfg, provider: str) -> tuple[bool, str]:
             "https://api.anthropic.com/v1/models",
             {"x-api-key": key, "anthropic-version": "2023-06-01"},
         ),
+        "openrouter": (f"{OPENROUTER_BASE_URL}/key", {"Authorization": f"Bearer {key}"}),
         "deepgram": ("https://api.deepgram.com/v1/projects", {"Authorization": f"Token {key}"}),
         "cartesia": (
             "https://api.cartesia.ai/voices",
@@ -124,7 +125,10 @@ def cmd_run(args: argparse.Namespace) -> int:
     except ConfigError as exc:
         print(f"✗ {exc}\nSửa .env rồi chạy lại (kiểm tra bằng: voice-agent check).")
         return 1
-    cmd = [sys.executable, "-m", "voice_agent.bot", "--host", args.host, "--port", str(args.port)]
+    cmd = [
+        sys.executable, "-X", "utf8", "-m", "voice_agent.bot",
+        "--host", args.host, "--port", str(args.port),
+    ]
     print(f"→ Mở trình duyệt: http://localhost:{args.port}/client  (Ctrl+C để dừng)")
     return subprocess.call(cmd, env=os.environ.copy())
 

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from .config import AgentConfig
+from .config import OPENROUTER_BASE_URL, AgentConfig
 
 
 def _language(code: str):
@@ -24,11 +24,12 @@ def _drop_empty(**kwargs: Any) -> dict[str, Any]:
 
 def build_stt(cfg: AgentConfig):
     model = cfg.model_for("stt")
-    if cfg.stt_provider == "openai":
+    if cfg.stt_provider in ("openai", "openrouter"):
         from pipecat.services.openai.stt import OpenAISTTService
 
         return OpenAISTTService(
-            api_key=cfg.api_key("openai"),
+            api_key=cfg.api_key(cfg.stt_provider),
+            base_url=OPENROUTER_BASE_URL if cfg.stt_provider == "openrouter" else None,
             settings=OpenAISTTService.Settings(
                 **_drop_empty(model=model, language=_language(cfg.language))
             ),
@@ -66,6 +67,13 @@ def build_llm(cfg: AgentConfig, system_instruction: str):
             api_key=cfg.api_key("anthropic"),
             settings=AnthropicLLMService.Settings(**common),
         )
+    if cfg.llm_provider == "openrouter":
+        from pipecat.services.openrouter.llm import OpenRouterLLMService
+
+        return OpenRouterLLMService(
+            api_key=cfg.api_key("openrouter"),
+            settings=OpenRouterLLMService.Settings(**common),
+        )
     raise ValueError(f"LLM provider không hỗ trợ: {cfg.llm_provider}")
 
 
@@ -94,6 +102,15 @@ def build_tts(cfg: AgentConfig):
             settings=CartesiaTTSService.Settings(
                 **_drop_empty(model=model, voice=cfg.tts_voice, language=_language(cfg.language))
             ),
+        )
+    if cfg.tts_provider == "openrouter":
+        from pipecat.services.settings import TTSSettings
+
+        from .openrouter_tts import OpenRouterTTSService
+
+        return OpenRouterTTSService(
+            api_key=cfg.api_key("openrouter"),
+            settings=TTSSettings(model=model, voice=cfg.tts_voice or None, language=None),
         )
     raise ValueError(f"TTS provider không hỗ trợ: {cfg.tts_provider}")
 
